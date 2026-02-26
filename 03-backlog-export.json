@@ -1,0 +1,226 @@
+{
+  "project": "GoogleWorkspaceIntegrationPortal",
+  "export_date": "2024-01-15",
+  "work_items": [
+    {
+      "id": 1001,
+      "type": "Epic",
+      "title": "Phase 1 – Data Ingestion and Director Visibility Portal",
+      "state": "Active",
+      "priority": 1,
+      "iteration": "Phase 1",
+      "assigned_to": "Development Team",
+      "description": "Build a portal that aggregates manager-submitted Google Sheets data and presents a unified dashboard to Directors, authenticated via Google Workspace SSO.",
+      "tags": ["phase-1", "google-workspace", "dotnet"],
+      "children": [1002, 1003, 1004, 1005, 1006]
+    },
+    {
+      "id": 1002,
+      "type": "User Story",
+      "parent_id": 1001,
+      "title": "Authenticate portal users via Google Workspace SSO",
+      "state": "Ready for Development",
+      "priority": 1,
+      "story_points": 5,
+      "iteration": "Sprint 1",
+      "assigned_to": "Unassigned",
+      "business_objective": "Users should not manage separate credentials. Authentication must be tied to the company's existing Google Workspace identity.",
+      "user_story": "As an authenticated company employee, I want to sign into the reporting portal using my Google Workspace account so that I do not need to create or manage a separate username and password.",
+      "acceptance_criteria": [
+        "Given I navigate to the portal login page, When I click Sign in with Google, Then I am redirected to Google's OAuth consent screen.",
+        "Given I successfully authenticate and my email exists in the user role table, When authentication completes, Then I am redirected to the dashboard appropriate to my role.",
+        "Given I successfully authenticate and my email does not exist in the user role table, When authentication completes, Then I am shown an Access not provisioned message with an IT contact link.",
+        "Given I am already authenticated, When I navigate to the login page, Then I am automatically redirected to my dashboard without re-prompting."
+      ],
+      "edge_cases": [
+        "User authenticates with personal Gmail (non-org domain) → reject with clear message.",
+        "User account is suspended in Google Workspace → surface generic unable to authenticate message.",
+        "Role record exists but role value is null or unrecognized → default to read-only, log warning."
+      ],
+      "non_functional_requirements": [
+        "Token refresh must happen silently within session.",
+        "Session timeout after 60 minutes of inactivity.",
+        "All auth events logged with timestamp, user email, and outcome."
+      ],
+      "dependencies": [
+        "User role table must be created and seeded before full testing.",
+        "IT must create OAuth client credentials in Google Cloud Console."
+      ],
+      "definition_of_done": [
+        "OAuth flow works end-to-end in staging.",
+        "Role-based redirect confirmed for Manager and Director.",
+        "Unknown email scenario handled gracefully.",
+        "Auth events appear in application log.",
+        "Code reviewed and merged."
+      ],
+      "tags": ["auth", "google-oauth", "sprint-1"]
+    },
+    {
+      "id": 1003,
+      "type": "User Story",
+      "parent_id": 1001,
+      "title": "Ingest Google Sheets data via service account without per-user OAuth",
+      "state": "Ready for Development",
+      "priority": 1,
+      "story_points": 8,
+      "iteration": "Sprint 1",
+      "assigned_to": "Unassigned",
+      "business_objective": "The system must read manager sheets automatically without requiring each manager to individually authorize the application.",
+      "user_story": "As a system process, I want to read data from all manager Google Sheets in the Shared Drive using a service account so that data ingestion requires no ongoing manual authorization from individual managers.",
+      "acceptance_criteria": [
+        "Given the service account has Shared Drive read access, When the ingestion job runs, Then it retrieves all target sheet files.",
+        "Given a target sheet is identified, When the ingestion job reads the file, Then it returns structured cell data without requiring user interaction.",
+        "Given valid credentials, When any API call is made, Then the call succeeds within 5 seconds for sheets under 1000 rows.",
+        "Given credentials are expired or revoked, When the ingestion job runs, Then it logs a credential failure alert and stops without partial ingestion."
+      ],
+      "edge_cases": [
+        "Sheet is open for editing during ingestion → Sheets API concurrent reads supported, proceed normally.",
+        "Sheet has been moved out of Shared Drive → skip and log as file not found.",
+        "Sheet is corrupted → skip, log error, continue processing remaining files."
+      ],
+      "non_functional_requirements": [
+        "Service account key stored in Google Cloud Secret Manager, not in config files.",
+        "Full folder scan must complete within 10 minutes for up to 50 sheets.",
+        "API calls must use exponential backoff with max 3 retries on transient failures."
+      ],
+      "dependencies": [
+        "IT must provision Shared Drive access for the service account.",
+        "GCP project must have Sheets API and Drive API enabled."
+      ],
+      "definition_of_done": [
+        "Service account reads all sheets in test Shared Drive successfully.",
+        "Credential storage uses Secret Manager.",
+        "Error handling tested for missing files and revoked access.",
+        "Performance tested against 50-sheet simulation.",
+        "Code reviewed and merged."
+      ],
+      "tags": ["ingestion", "google-sheets", "service-account", "sprint-1"]
+    },
+    {
+      "id": 1004,
+      "type": "User Story",
+      "parent_id": 1001,
+      "title": "Parse manager sheets with tolerance for column variation",
+      "state": "Ready for Development",
+      "priority": 2,
+      "story_points": 8,
+      "iteration": "Sprint 1",
+      "assigned_to": "Unassigned",
+      "business_objective": "Manager sheets follow a standard template but have accumulated variation. The parser must extract the correct data fields without breaking when non-standard columns are present.",
+      "user_story": "As a system process, I want to parse data from manager sheets using column header matching rather than fixed column positions so that minor formatting differences do not cause ingestion failures.",
+      "acceptance_criteria": [
+        "Given headers are in non-standard column positions, When the parser processes the sheet, Then it correctly maps values to canonical fields regardless of column order.",
+        "Given a required header is present with minor variation (e.g. emp name vs Employee Name), When the parser processes the sheet, Then it resolves the match using normalized comparison.",
+        "Given extra columns not in the canonical template, When the parser processes the sheet, Then extra columns are ignored and processing completes without error.",
+        "Given a required header is missing entirely, When the parser processes the sheet, Then the sheet is flagged with a validation warning and stored with null for the missing field."
+      ],
+      "edge_cases": [
+        "Two columns resolve to the same canonical field → use first match, log warning.",
+        "Sheet has no headers and row 1 is data → flag as unparseable, skip, log error.",
+        "Sheet is empty → skip silently, log as empty.",
+        "Header row is not row 1 → attempt detection of first non-empty row."
+      ],
+      "non_functional_requirements": [
+        "Parser must process a 500-row sheet in under 2 seconds.",
+        "Validation warnings must be queryable by admin users.",
+        "Parser must be unit-tested with minimum 10 distinct sheet structure variants."
+      ],
+      "dependencies": [
+        "Canonical field list must be approved by client before parser development.",
+        "Story 1003 (service account ingestion) must be complete."
+      ],
+      "definition_of_done": [
+        "Parser handles all acceptance criteria scenarios with passing tests.",
+        "10+ unit test cases covering column variation scenarios.",
+        "Validation warnings stored and visible to admin.",
+        "Client has approved canonical field list.",
+        "Code reviewed and merged."
+      ],
+      "tags": ["parser", "ingestion", "resilience", "sprint-1"]
+    },
+    {
+      "id": 1005,
+      "type": "User Story",
+      "parent_id": 1001,
+      "title": "Display aggregated manager data in director dashboard",
+      "state": "Blocked – Awaiting Dependency",
+      "priority": 2,
+      "story_points": 8,
+      "iteration": "Sprint 2",
+      "assigned_to": "Unassigned",
+      "blocked_by": [1002, 1003, 1004],
+      "business_objective": "Directors need a single place to view consolidated data from all managers without manually compiling spreadsheets.",
+      "user_story": "As a Director, I want to view an aggregated summary of all manager data in the portal so that I can review team performance without requesting or compiling individual spreadsheets.",
+      "acceptance_criteria": [
+        "Given I am authenticated as a Director, When I navigate to the dashboard, Then I see aggregated data rows for all managers with their most recently ingested values.",
+        "Given the data was last refreshed more than 24 hours ago, When I view the dashboard, Then a prominent warning banner displays the last refresh date and time.",
+        "Given I apply a manager filter, When I select managers, Then the dashboard updates to show only selected managers.",
+        "Given I apply a date range filter, When I select start and end dates, Then only records within that range are displayed.",
+        "Given no data has been ingested yet, When I navigate to the dashboard, Then I see an empty state message."
+      ],
+      "edge_cases": [
+        "Manager has no data for selected date range → show row with No data indicator.",
+        "Filter returns zero rows → show empty state with No records match your filters.",
+        "Data refresh in progress when director loads → show last-known data with Refresh in progress indicator."
+      ],
+      "non_functional_requirements": [
+        "Dashboard must load within 3 seconds for up to 30 managers and 90 days of data.",
+        "No PII beyond name and manager identifier in Phase 1.",
+        "Dashboard is read-only."
+      ],
+      "dependencies": [
+        "Stories 1002, 1003, 1004 must be complete.",
+        "UX wireframe must be approved by client before front-end build begins."
+      ],
+      "definition_of_done": [
+        "Dashboard renders correctly for Director role with real ingested data.",
+        "Filters work for manager and date range.",
+        "Last-refreshed timestamp displayed.",
+        "Empty state and stale data warning implemented.",
+        "Load time tested with 30 managers simulated.",
+        "Code reviewed and merged."
+      ],
+      "tags": ["dashboard", "director", "sprint-2"]
+    },
+    {
+      "id": 1006,
+      "type": "User Story",
+      "parent_id": 1001,
+      "title": "Manager can view their own submitted data in the portal",
+      "state": "Blocked – Awaiting Dependency",
+      "priority": 3,
+      "story_points": 5,
+      "iteration": "Sprint 2",
+      "assigned_to": "Unassigned",
+      "blocked_by": [1002],
+      "business_objective": "Managers should be able to confirm their data was ingested correctly without contacting IT or their director.",
+      "user_story": "As a Manager, I want to view the data the portal has ingested from my sheet so that I can verify my submissions were captured accurately.",
+      "acceptance_criteria": [
+        "Given I am authenticated as a Manager, When I navigate to my dashboard, Then I see only data rows sourced from my own sheet.",
+        "Given I am authenticated as a Manager, When I attempt to navigate to the Director dashboard URL, Then I am redirected to my dashboard with an Access denied message.",
+        "Given my sheet was ingested successfully, When I view my data, Then I see values matching my source sheet.",
+        "Given my sheet has never been ingested, When I navigate to my dashboard, Then I see an empty state with IT contact guidance."
+      ],
+      "edge_cases": [
+        "Manager email does not match the email on their sheet file → no data shown, empty state with IT prompt.",
+        "Manager views immediately after sheet update but before next ingestion → last-refreshed timestamp communicates data currency."
+      ],
+      "non_functional_requirements": [
+        "Row-level access control enforced at API/query layer, not just UI.",
+        "Access control must be covered by integration tests."
+      ],
+      "dependencies": [
+        "Story 1002 (authentication) must be complete.",
+        "Manager-to-sheet mapping table must be populated."
+      ],
+      "definition_of_done": [
+        "Manager sees only their own data.",
+        "Director URL blocked for Manager role at API level.",
+        "Empty state displayed when no data linked.",
+        "Row-level access control covered by integration test.",
+        "Code reviewed and merged."
+      ],
+      "tags": ["dashboard", "manager", "access-control", "sprint-2"]
+    }
+  ]
+}
